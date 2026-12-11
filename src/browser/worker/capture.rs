@@ -1,5 +1,6 @@
-use super::super::{BResult, J, chrome, core_call, error, list, obj};
+use super::super::{BResult, J, chrome, error, from_json, list, obj, to_json};
 use super::web_url;
+use crate::{scan, site_rules::SiteRule};
 
 async fn execute(target: J, function: J, arguments: J, world: Option<&str>) -> BResult<J> {
     let options = obj(&[("target", target), ("func", function), ("args", arguments)]);
@@ -9,15 +10,16 @@ async fn execute(target: J, function: J, arguments: J, world: Option<&str>) -> B
     chrome().get("scripting").call("executeScript", &[options])?.wait().await
 }
 
-fn collect(tab: &J, page_url: J, title: J, frames: J) -> BResult<J> {
-    core_call(obj(&[
-        ("op", "collect".into()), ("tab_id", tab.get("id")), ("window_id", tab.get("windowId")),
+fn collect(tab: &J, page_url: J, title: J, frames: J, rule: Option<&SiteRule>) -> BResult<J> {
+    let input = to_json(&obj(&[
+        ("tab_id", tab.get("id")), ("window_id", tab.get("windowId")),
         ("title", title), ("page_url", page_url), ("frames", frames),
-    ]))
+    ]))?;
+    from_json(&scan::collect(input, rule).map_err(error)?)
 }
 
-fn plan(tab: &J) -> BResult<J> {
-    core_call(obj(&[("op", "scanPlan".into()), ("page_url", tab.get("url"))]))
+fn plan(tab: &J, rule: Option<&SiteRule>) -> BResult<J> {
+    from_json(&scan::scan_plan(&tab.get("url").string(), rule).map_err(error)?)
 }
 
 fn document_target(sender: &J) -> J {
@@ -32,8 +34,13 @@ fn document_target(sender: &J) -> J {
     target
 }
 
-pub(super) async fn capture_tab(tab: &J, helpers: &J) -> BResult<J> {
-    let plan = plan(tab)?;
+pub(super) struct CapturedTab {
+    pub result: J,
+    pub rule_errors: J,
+}
+
+pub(super) async fn capture_tab(tab: &J, helpers: &J, rule: Option<&SiteRule>) -> BResult<CapturedTab> {
+    let plan = plan(tab, rule)?;
     let target = obj(&[("tabId", tab.get("id"))]);
     let prepare = plan.get("prepare");
     if prepare.truthy() {
@@ -60,11 +67,12 @@ pub(super) async fn capture_tab(tab: &J, helpers: &J) -> BResult<J> {
     }
     let title = root.get("title");
     let title = if title.truthy() { title } else { tab.get("title") };
-    collect(tab, root.get("url"), title.string().into(),
-        list(results.iter().map(|frame| frame.get("result")).filter(J::truthy)))
+    let result = collect(tab, root.get("url"), title.string().into(),
+        list(results.iter().map(|frame| frame.get("result")).filter(J::truthy)), rule)?;
+    Ok(CapturedTab { result, rule_errors: root.get("site_rule_errors") })
 }
 
-pub(super) async fn capture_page_asset(sender: &J, selection: &J, helpers: &J) -> BResult<J> {
+pub(super) async fn capture_page_asset(sender: &J, selection: &J, helpers: &J, rule: Option<&SiteRule>) -> BResult<J> {
     let tab = sender.get("tab");
     let url = selection.get("url").string();
     let tag = selection.get("tag").string();
@@ -80,7 +88,7 @@ pub(super) async fn capture_page_asset(sender: &J, selection: &J, helpers: &J) -
         .is_some_and(|number| !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()))
     { card } else { String::new() };
     let observed = execute(document_target(sender), helpers.get("observeDocument"), list([
-        plan(&tab)?, obj(&[("url", url.into()), ("tag", tag.into()), ("card_key", card.into())]),
+        plan(&tab, rule)?, obj(&[("url", url.into()), ("tag", tag.into()), ("card_key", card.into())]),
     ]), None).await?;
     let frame = observed.at(0).get("result");
     if !frame.get("elements").get("length").truthy() {
@@ -88,7 +96,7 @@ pub(super) async fn capture_page_asset(sender: &J, selection: &J, helpers: &J) -
     }
     let title = tab.get("title");
     let title = if title.truthy() { title } else { frame.get("title") };
-    let result = collect(&tab, tab.get("url"), title, list([frame]))?;
+    let result = collect(&tab, tab.get("url"), title, list([frame]), rule)?;
     let asset = result.get("assets").at(0);
     if !asset.truthy() {
         return Err(error("没有找到可保存的素材地址"));

@@ -632,6 +632,27 @@ body[data-surface="popup"] .settings-dialog, body[data-surface="panel"] .setting
   background: var(--well);
   resize: vertical;
 }
+.site-rule-controls { display: grid; gap: 10px; }
+.site-rule-controls .field { display: grid; gap: 5px; min-width: 0; }
+.site-rule-controls :is(select, textarea) { width: 100%; }
+.site-rule-controls textarea {
+  padding: 7px 10px;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--small-radius);
+  background: var(--well);
+  resize: vertical;
+}
+.site-rule-controls details { min-width: 0; }
+.site-rule-controls details[open] > :not(summary) { margin-top: 8px; }
+.site-rule-controls summary { cursor: pointer; font-weight: 600; }
+.site-rule-controls output:empty, #site-rule-preview:empty { display: none; }
+.site-rule-actions, .site-rule-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.site-rule-actions .primary { color: #fff; background: var(--action); }
+.site-rule-list { display: grid; gap: 6px; padding: 0; list-style: none; }
+.site-rule-list li span { flex: 1 1 180px; overflow-wrap: anywhere; }
+#site-rule-preview { overflow-wrap: anywhere; }
+#site-rule-preview ul { margin-block: 4px 0; padding-inline-start: 20px; }
 .surface-settings :is(input, textarea)::placeholder { color: var(--muted); opacity: .8; }
 .settings-guide { display: grid; gap: 4px; padding-inline-start: 31px; color: var(--muted); }
 .settings-guide li::marker { color: var(--accent); }

@@ -1,4 +1,5 @@
 use crate::model::{Asset, Capture, Category, MediaKind, Product};
+use crate::site_rules::{self, SiteRule};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -82,8 +83,8 @@ fn product_page(url: &Url) -> Option<Product> {
     }
 }
 
-pub fn scan_plan(input: &Value) -> Result<Value, String> {
-    let page = allowed_page(input.get("page_url").and_then(Value::as_str).unwrap_or_default())?;
+pub fn scan_plan(address: &str, rule: Option<&SiteRule>) -> Result<Value, String> {
+    let page = allowed_page(address)?;
     let cards = if is_shop_search(&page) { SEARCH_CARDS } else { &[] };
     let product = product_page(&page);
     let mut selectors = if product.is_some() {
@@ -107,7 +108,8 @@ pub fn scan_plan(input: &Value) -> Result<Value, String> {
         }));
     let card_title = matches!(page.host_str(), Some("s.taobao.com" | "list.tmall.com"))
         .then_some("[data-product-title],[class^='title--'][title],[class*=' title--'][title]");
-    Ok(json!({ "cards": cards, "card_title": card_title, "selectors": selectors, "x_media": is_x(&page), "prepare": preparation }))
+    let site_rule = rule.filter(|rule| rule.matches(&page)).map(SiteRule::selector_plan);
+    Ok(json!({ "cards": cards, "card_title": card_title, "selectors": selectors, "x_media": is_x(&page), "prepare": preparation, "site_rule": site_rule }))
 }
 
 #[derive(Default, Deserialize)]
@@ -321,7 +323,10 @@ fn cover_score(asset: &Asset, width: u32, height: u32) -> Option<u64> {
     Some(if name_hint { 5_000_000 + area } else { area })
 }
 
-fn make_candidate(observation: Observation, page: &Url, product: Option<&Product>, search: bool) -> Option<Candidate> {
+fn make_candidate(
+    observation: Observation, page: &Url, product: Option<&Product>, search: bool,
+    local: Option<(&SiteRule, Option<&Product>)>,
+) -> Option<Candidate> {
     let mut addresses = observation.candidates.iter().filter_map(|raw| normalize(raw, page))
         .filter(|url| {
             let path = url.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
@@ -334,10 +339,13 @@ fn make_candidate(observation: Observation, page: &Url, product: Option<&Product
         first
     };
     let (kind, mime, extension) = kind_info(&url, &observation.tag);
-    let category = match (product, kind) {
-        (Some(_), MediaKind::Video) => Category::Video,
-        (Some(_), _) => detail_category(&observation.matches),
-        _ => Category::Other,
+    let selected = local.and_then(|(rule, site_product)| site_rules::category(&observation.matches)
+        .map(|category| (rule, site_product, category)));
+    let category = match (selected, product, kind) {
+        (Some(_), _, MediaKind::Video) | (None, Some(_), MediaKind::Video) => Category::Video,
+        (Some((_, _, category)), _, _) => category,
+        (None, Some(_), _) => detail_category(&observation.matches),
+        (None, None, _) => Category::Other,
     };
     let (width, height) = if resource_address(&observation.measured_url, page).as_deref() == Some(url.as_str()) {
         (observation.width, observation.height)
@@ -349,16 +357,18 @@ fn make_candidate(observation: Observation, page: &Url, product: Option<&Product
         source_url: page.as_str().into(),
         category,
         kind,
-        product: product.filter(|_| category != Category::Other).cloned(),
+        product: selected.and_then(|(_, site_product, _)| site_product).or(product)
+            .filter(|_| category != Category::Other).cloned(),
         name: original_name(&url, extension),
         label: observation.label.trim().chars().take(120).collect(),
         width,
         height,
         preview: normalize(&observation.poster, page),
         mime: mime.into(),
+        site_filename: selected.map(|(rule, _, _)| rule.filename.clone()),
         ..Asset::default()
     };
-    let owner = if search {
+    let owner = if search && selected.is_none() {
         let thumbnail = (mime == "image/jpeg")
             .then(|| taobao_thumbnail(&observation, page, &url)).flatten();
         observation.card.and_then(|card| {
@@ -397,10 +407,12 @@ fn promote_covers(candidates: &mut [Candidate]) {
     }
 }
 
-fn collect_frame(frame: Frame, page: &Url, page_product: Option<&Product>, search: bool) -> Vec<Asset> {
+fn collect_frame(frame: Frame, page: &Url, page_product: Option<&Product>, search: bool, rule: Option<&SiteRule>) -> Vec<Asset> {
     if is_x(page) {
-        return x_media::collect(frame, page);
+        return x_media::collect(frame, page, rule);
     }
+    let site_product = rule.and_then(|rule| rule.product(page));
+    let local = rule.map(|rule| (rule, site_product.as_ref()));
     let has_thumbnails = page_product.is_some_and(|product| product.site == "taobao")
         && frame.elements.iter().any(|item| item.matches.iter().any(|key| key == "main_thumbnail"));
     let mut items = frame.elements.into_iter().take(MAX_ASSETS_PER_TAB)
@@ -409,8 +421,9 @@ fn collect_frame(frame: Frame, page: &Url, page_product: Option<&Product>, searc
             if observation.matches.iter().any(|key| key == "gallery_control") {
                 return None;
             }
-            let candidate = make_candidate(observation, page, page_product, search)?;
-            (!has_thumbnails || thumbnail || candidate.asset.category != Category::Main).then_some(candidate)
+            let candidate = make_candidate(observation, page, page_product, search, local)?;
+            (!has_thumbnails || thumbnail || candidate.asset.site_filename.is_some()
+                || candidate.asset.category != Category::Main).then_some(candidate)
         })
         .collect::<Vec<_>>();
     if search {
@@ -419,10 +432,13 @@ fn collect_frame(frame: Frame, page: &Url, page_product: Option<&Product>, searc
     items.into_iter().map(|candidate| candidate.asset).collect()
 }
 
-pub fn collect(input: Value) -> Result<Value, String> {
+pub fn collect(input: Value, rule: Option<&SiteRule>) -> Result<Value, String> {
     let input: CollectionInput = serde_json::from_value(input).map_err(|_| "取图结果格式有误".to_owned())?;
     let page = allowed_page(&input.page_url)?;
     let page_product = product_page(&page);
+    let rule = rule.filter(|rule| rule.matches(&page));
+    let site_title = rule.filter(|rule| rule.filename.contains("{title}"))
+        .map(|_| input.title.chars().take(255).collect::<String>());
     let mut candidates = Vec::new();
     for frame in input.frames.into_iter().take(48) {
         let actual = allowed_page(&frame.url).unwrap_or_else(|_| page.clone());
@@ -431,7 +447,8 @@ pub fn collect(input: Value) -> Result<Value, String> {
                 && page_product.as_ref().is_some_and(|p| p.site == "taobao");
         let same_product = product_page(&actual).as_ref().is_none_or(|candidate| Some(candidate) == page_product.as_ref());
         let product = if same_site && same_product { page_product.as_ref() } else { None };
-        candidates.extend(collect_frame(frame, &actual, product, is_shop_search(&page) && is_shop_search(&actual)));
+        let local = rule.filter(|rule| rule.matches(&actual));
+        candidates.extend(collect_frame(frame, &actual, product, is_shop_search(&page) && is_shop_search(&actual), local));
     }
     let assigned = candidates.iter().filter(|asset| asset.category != Category::Other)
         .map(|asset| asset.url.clone()).collect::<HashSet<_>>();
@@ -440,12 +457,19 @@ pub fn collect(input: Value) -> Result<Value, String> {
     let mut category_index = HashMap::new();
     let mut assets = Vec::<Asset>::new();
     for mut asset in candidates {
+        if asset.site_filename.is_some() {
+            asset.site_title = site_title.clone();
+        }
         if asset.category == Category::Other && (assigned.contains(&asset.url) || recognized_detail) {
             continue;
         }
         let key = (asset.category, asset.product.clone(), asset.url.clone());
         if let Some(index) = keys.get(&key) {
             let known = &mut assets[*index];
+            if known.site_filename.is_none() {
+                known.site_filename = asset.site_filename.take();
+                known.site_title = asset.site_title.take();
+            }
             if known.width == 0 && asset.width > 0 && asset.height > 0 {
                 known.width = asset.width;
                 known.height = asset.height;
@@ -479,7 +503,7 @@ mod tests {
 
     #[test]
     fn recognizes_legacy_product_pages_by_url_shape() {
-        let plan = |page: &str| scan_plan(&json!({"page_url": page})).unwrap();
+        let plan = |page: &str| scan_plan(page, None).unwrap();
         let product = |page: &str| product_page(&Url::parse(page).unwrap());
         let first = "https://shop.example.test/?product-12345.html";
         let alias = "https://www.shop.example.test/index.php?product-12345.html";
@@ -512,7 +536,7 @@ mod tests {
             {"tag":"img","width":800,"height":800,"candidates":[image],"card":{"key":"item_id_202","href":"https://detail.tmall.com/item.htm?id=202","index":2}},
             {"tag":"img","width":42,"height":27,"candidates":["https://example.test/ad.png"],"card":{"key":"item_id_101","index":1}},
             {"tag":"img","width":800,"height":800,"candidates":["https://example.test/wrong.jpg"],"card":{"key":"item_id_303","href":"https://detail.tmall.com/item.htm?id=404","index":3}}
-        ]}]})).unwrap();
+        ]}]}), None).unwrap();
         let assets = data["assets"].as_array().unwrap();
         assert_eq!(assets.len(), 4);
         assert_eq!(assets[0]["category"], "main");
@@ -532,7 +556,7 @@ mod tests {
             {"tag":"img","matches":["sku"],"label":"琉璃蓝","candidates":["https://img.alicdn.com/sku.jpg"]},
             {"tag":"img","matches":["detail"],"candidates":["https://img.alicdn.com/desc.png"]},
             {"tag":"img","candidates":["https://img.alicdn.com/decoration.png"]}
-        ]}]})).unwrap();
+        ]}]}), None).unwrap();
         let assets = data["assets"].as_array().unwrap();
         assert_eq!(assets.len(), 3);
         assert_eq!(assets[0]["name"], "主图_01.jpg");
@@ -550,7 +574,7 @@ mod tests {
                 "card":{"key":"item_id_101","href":"https://detail.tmall.com/item.htm?id=101","index":1}},
             {"tag":"img","width":1440,"height":1200,"candidates":["https://example.test/larger.png"],
                 "measured_url":"https://example.test/larger.png"}
-        ]}]})).unwrap();
+        ]}]}), None).unwrap();
         assert_eq!(assets["assets"][0]["url"], original);
         assert_eq!(assets["assets"][0]["width"], 0);
         assert_eq!(assets["assets"][0]["height"], 0);
@@ -575,7 +599,7 @@ mod tests {
                     let result = collect(json!({"page_url":page,"tab_id":5,"frames":[{"url":page,"elements":[
                         {"tag":"img","width":580,"height":420,"candidates":[thumbnail,original],"measured_url":measured,
                             "card":{"key":format!("item_id_{id}"),"index":1,"title":"同张商品图"}}
-                    ]}]})).unwrap();
+                    ]}]}), None).unwrap();
                     let asset = &result["assets"][0];
                     assert_eq!(asset["url"], original);
                     assert_eq!((asset["width"].as_u64(), asset["height"].as_u64()),
@@ -614,7 +638,7 @@ mod tests {
             {"tag":"img","matches":["sku"],"label":"蓝色","candidates":["https://img.alicdn.com/sku.jpg"]},
             {"tag":"video","matches":["main"],"candidates":["https://video-sh.cloudvideocdn.taobao.com/product.mp4"]},
             {"tag":"video","matches":["main"],"candidates":["https://video-sh.cloudvideocdn.taobao.com/product.m3u8"]}
-        ]}]})).unwrap();
+        ]}]}), None).unwrap();
         let assets = data["assets"].as_array().unwrap();
         assert_eq!(assets.len(), 3);
         assert_eq!(assets[0]["name"], "主图_01.jpg");

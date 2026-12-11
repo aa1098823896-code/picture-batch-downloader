@@ -202,6 +202,13 @@ impl Gallery {
             (selector, region.get("scrollTop"), region.get("scrollLeft"))
         });
         let open_panels: Vec<_> = query_all(&self.app, "details[id][open]").iter().map(|element| element.get("id")).collect();
+        let current_rules = query(&self.app, "#site-rules-panel");
+        if !current_rules.none() {
+            let replacement = query(content, "#site-rules-panel");
+            if !replacement.none() {
+                replacement.m("replaceWith", &[current_rules]);
+            }
+        }
         self.update_cards(content);
         self.app.m("replaceChildren", &[content.clone()]);
         if self.surface != "settings" {

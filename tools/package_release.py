@@ -68,8 +68,20 @@ def package(bundle, output):
             or not wasm.startswith(b"\0asm")):
         raise ValueError("Use a clean bundle from the Rust build command")
 
-    payloads = {path.relative_to(bundle).as_posix(): path.read_bytes()
-                for path in bundle.rglob("*") if path.is_file()}
+    payloads = {}
+    for path in bundle.rglob("*"):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(bundle)
+        parts = relative.parts
+        shipped = (
+            len(parts) == 1 and (relative.name == "manifest.json" or relative.suffix in {".js", ".css", ".html", ".png"})
+            or len(parts) == 2 and parts[0] == runtime and parts[1] in {"bindings.js", "bindings_bg.wasm"}
+            or len(parts) == 3 and parts[0] == "_locales" and parts[2] == "messages.json"
+        )
+        if not shipped:
+            raise ValueError(f"Unexpected file in the release bundle: {relative.as_posix()}")
+        payloads[relative.as_posix()] = path.read_bytes()
     payloads["LICENSE"] = (ROOT / "LICENSE").read_bytes()
     payloads.update(dependency_notices(wasm))
     output.mkdir(parents=True, exist_ok=True)

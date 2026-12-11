@@ -75,6 +75,10 @@ pub struct Asset {
     pub height: u32,
     pub preview: Option<String>,
     pub mime: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_filename: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_title: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

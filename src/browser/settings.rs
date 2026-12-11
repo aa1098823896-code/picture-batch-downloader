@@ -1,3 +1,5 @@
+pub(super) mod site_rules;
+
 use super::{BResult, J, chrome, document, global, obj, translate};
 use js_sys::{Function, Reflect};
 use std::{cell::RefCell, rc::Rc};

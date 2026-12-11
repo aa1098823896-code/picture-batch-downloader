@@ -46,6 +46,18 @@ export function observeDocument(plan, wanted) {
         }
     }
     const selectors = (plan.selectors || []).filter(item => selectorList([item.selector]).length);
+    const siteRule = plan.site_rule;
+    const siteSelectors = [];
+    const siteRuleErrors = [];
+    let siteAttribute = "";
+    if (siteRule && window === window.top && location.origin === siteRule.origin &&
+        (location.pathname === siteRule.path || location.pathname.startsWith(siteRule.path.endsWith("/") ? siteRule.path : `${siteRule.path}/`))) {
+        siteAttribute = siteRule.image_attr;
+        for (const item of siteRule.selectors) {
+            if (selectorList([item.selector]).length) siteSelectors.push(item);
+            else siteRuleErrors.push(item.key);
+        }
+    }
 
     function parentCard(element) {
         if (!cardByElement.size) return undefined;
@@ -93,6 +105,10 @@ export function observeDocument(plan, wanted) {
         if (elements.length >= limit || observed.has(element)) return;
         const values = [];
         if (!backgroundOnly) {
+            if (siteAttribute && element.hasAttribute(siteAttribute) &&
+                siteSelectors.some(rule => element.closest(rule.selector))) {
+                values.push(element.getAttribute(siteAttribute));
+            }
             for (const name of lazyAttributes) values.push(element.getAttribute(name));
             values.push(element.currentSrc, element.getAttribute("src"), element.getAttribute("href"),
                 element.getAttribute("xlink:href"));
@@ -112,6 +128,7 @@ export function observeDocument(plan, wanted) {
         const height = source?.naturalHeight || source?.videoHeight || 0;
         const responsive = source?.hasAttribute("srcset") || source?.parentElement?.localName === "picture";
         const matches = selectors.filter(rule => element.closest(rule.selector)).map(rule => rule.key);
+        for (const rule of siteSelectors) if (element.closest(rule.selector)) matches.push(rule.key);
         elements.push({
             candidates,
             tag: backgroundOnly ? "background" : source?.localName,
@@ -120,7 +137,7 @@ export function observeDocument(plan, wanted) {
             measured_url: width && height && !responsive ? resolve(source.currentSrc) : "",
             matches,
             card,
-            label: labelOf(element, matches.includes("sku")),
+            label: labelOf(element, matches.includes("sku") || matches.includes("site_sku")),
             poster: resolve(source?.getAttribute("poster")),
             x_in_article: plan.x_media && Boolean(element.closest("article")),
         });
@@ -139,6 +156,12 @@ export function observeDocument(plan, wanted) {
     for (const element of document.querySelectorAll(media)) {
         add(element);
         if (elements.length >= limit) break;
+    }
+    if (siteAttribute) {
+        for (const element of document.querySelectorAll(`[${siteAttribute}]`)) {
+            if (siteSelectors.some(rule => element.closest(rule.selector))) add(element);
+            if (elements.length >= limit) break;
+        }
     }
     // CSS backgrounds may never appear in an image tag. Bound computed-style reads.
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT);
@@ -163,7 +186,7 @@ export function observeDocument(plan, wanted) {
     }
     const x_post_links = plan.x_media ? Array.from(document.querySelectorAll("article time"))
         .map(time => resolve(time.closest("a[href]")?.getAttribute("href"))).filter(Boolean) : [];
-    return {url: location.href, title: document.title, elements, resources, structured, x_post_links};
+    return {url: location.href, title: document.title, elements, resources, structured, x_post_links, site_rule_errors: siteRuleErrors};
 }
 
 export async function prepareDocument(plan) {

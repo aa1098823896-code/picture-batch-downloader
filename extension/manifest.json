@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "图片批量下载",
-  "version": "0.7.2.2",
+  "version": "0.7.3",
   "description": "从当前页、整个窗口和侧边栏提取网页素材，分类、命名并下载。",
   "minimum_chrome_version": "120",
   "action": {

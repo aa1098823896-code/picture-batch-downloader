@@ -72,7 +72,11 @@ fn beijing_timestamp(utc_ms: i64) -> Result<String, String> {
 
 fn product_id(asset: &Asset) -> Option<&str> {
     asset.product.as_ref().map(|product| product.id.as_str()).filter(|id| {
-        !id.is_empty() && id.len() <= 32 && id.bytes().all(|digit| digit.is_ascii_digit())
+        if asset.site_filename.is_some() && asset.product.as_ref().is_some_and(|product| product.site.starts_with("local:")) {
+            crate::site_rules::valid_product_id(id)
+        } else {
+            !id.is_empty() && id.len() <= 32 && id.bytes().all(|digit| digit.is_ascii_digit())
+        }
     })
 }
 
@@ -300,13 +304,14 @@ pub fn plan(input: Value) -> Result<Value, String> {
         let extension = transform.as_ref().and_then(|target| extension_for_mime(target.mime))
             .unwrap_or(source_ext);
         let id = product_id(&asset).unwrap_or_default();
-        let should_tag = request.settings.competitor_naming
+        let site_template = asset.site_filename.as_deref().filter(|pattern| !pattern.is_empty());
+        let should_tag = site_template.is_none() && request.settings.competitor_naming
             && !id.is_empty()
             && !matches!(asset.kind, MediaKind::Video);
         let search_main = asset.category == Category::Main
             && url::Url::parse(&asset.source_url).is_ok_and(|page| crate::scan::is_shop_search(&page));
         let index_value = format!("{:02}", index + 1);
-        let template = request.settings.rename_template.trim();
+        let template = site_template.unwrap_or_else(|| request.settings.rename_template.trim());
         let stem = if template.is_empty() && should_tag && search_main {
             let title = asset.label.trim();
             if title.is_empty() {
@@ -317,9 +322,10 @@ pub fn plan(input: Value) -> Result<Value, String> {
         } else if template.is_empty() {
             safe_stem(original_stem, group)
         } else {
+            let title = asset.site_title.as_deref().unwrap_or(&request.title);
             let rendered = rename(template, &[
                 ("name", original_stem), ("index", &index_value), ("category", group),
-                ("title", &request.title), ("id", id), ("ext", extension), ("date", &timestamp),
+                ("title", title), ("id", id), ("ext", extension), ("date", &timestamp), ("label", &asset.label),
             ], index + 1);
             let without_extension = rendered
                 .rsplit_once('.')
@@ -494,6 +500,19 @@ mod tests {
             "kind": "image", "product": product, "name": name, "label": "",
             "width": 100, "height": 100, "preview": null, "mime": "image/jpeg"
         })
+    }
+
+    #[test]
+    fn local_filenames_use_each_source_title_in_a_multi_page_download() {
+        let mut first = asset("", "cover.jpg");
+        first["site_filename"] = json!("{title}_{id}.{ext}");
+        first["site_title"] = json!("First catalog");
+        first["product"] = json!({"site":"local:https://catalog.example.test", "id":"AB-12"});
+        let mut second = first.clone();
+        second["site_title"] = json!("Second catalog");
+        let output = plan(request("zip", vec![first, second], true)).unwrap();
+        assert_eq!(output["entries"][0]["filename"], "First catalog_AB-12.jpg");
+        assert_eq!(output["entries"][1]["filename"], "Second catalog_AB-12.jpg");
     }
 
     fn request(mode: &str, assets: Vec<Value>, competitor_naming: bool) -> Value {

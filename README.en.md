@@ -17,4 +17,10 @@ The package includes the compiled WebAssembly. It uses Manifest V3 and requires 
 
 For an installation agent, give it this repository URL and ask it to follow [AGENTS.md](AGENTS.md). The browser's extension controls may require the user's participation in the final load step.
 
+## Adapt a website with one request to AI
+
+Starting in 0.7.3, open **Local website rules** in Settings, choose a page, and describe how its images should be grouped and named. Copy the instructions to an AI agent with access to your browser. It can inspect the page, create a short rule, preview the groups and example filenames, then enable it. A rule takes effect on the next extraction with the installed build.
+
+Rules stay in the current browser profile and survive upgrades in the same extension folder. The public package distributes the shared features. See [the agent guide](AGENTS.md#configure-a-local-website-rule) for the rule format and verification steps.
+
 Build and test commands are in the [main README](README.md#从源码构建). The project's original code and icons use the [MIT license](LICENSE). Dependencies retain their respective licenses. Site access is used to collect and fetch assets. The optional Baidu image search sends the selected image URL to Baidu.

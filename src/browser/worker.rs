@@ -1,4 +1,5 @@
 mod capture;
+mod site_rules;
 
 use super::{BResult, J, SETTINGS, chrome, core_call, error, global, js_fn, list, message, obj, transfer::plan_downloads, translate};
 use futures_util::{StreamExt, future::join, stream};
@@ -74,18 +75,21 @@ async fn targets(window: bool, sender: &J, request: &J) -> BResult<Vec<J>> {
 }
 
 async fn scan(window: bool, sender: &J, request: &J) -> BResult<J> {
-    let tabs = targets(window, sender, request).await?;
+    let (tabs, rules) = join(targets(window, sender, request), site_rules::load()).await;
+    let tabs = tabs?;
+    let rules = rules?;
     let window_id = tabs.first().ok_or_else(|| error("没有可提取图片的网页"))?.get("windowId");
     let helpers = HELPERS.with_borrow(Clone::clone);
     let mut captures = Vec::new();
     let mut issues = Vec::new();
     let mut pages = std::pin::pin!(stream::iter(tabs.iter().map(|tab| {
         let helpers = &helpers;
-        async move { (tab, capture::capture_tab(tab, helpers).await) }
+        let rule = site_rules::for_tab(&rules, tab);
+        async move { (tab, capture::capture_tab(tab, helpers, rule).await) }
     })).buffered(4));
     while let Some((tab, result)) = pages.next().await {
         match result {
-            Ok(capture) => captures.push(capture),
+            Ok(capture) => captures.push(capture.result),
             Err(failure) => {
                 let title = tab.get("title");
                 let reason = J(failure).get("message").string();
@@ -242,7 +246,9 @@ async fn page_asset(request: &J, sender: &J) -> BResult<J> {
         let id = chrome().get("downloads").call("download", &[download])?.wait().await?;
         return Ok(obj(&[("downloadId", id)]));
     }
-    let captured = capture::capture_page_asset(sender, request, &helpers).await?;
+    let rules = site_rules::load().await?;
+    let captured = capture::capture_page_asset(sender, request, &helpers,
+        site_rules::for_tab(&rules, &sender.get("tab"))).await?;
     let asset = captured.get("asset");
     let title = captured.get("title");
     let mode = if drag { "files".into() } else { request.get("mode").string() };
@@ -278,6 +284,9 @@ async fn answer(request: &J, sender: &J) -> BResult<Option<J>> {
         "openAllimagePage" => scan(true, sender, request).await?,
         "standalone:scan" => scan(request.get("scope").string() == "window", sender, request).await?,
         "standalone:settings" => obj(&[("settings", ensure_settings().await?)]),
+        "standalone:site-rules" if page_is(&sender.get("url"), "settings.html") => {
+            site_rules::answer(request).await?
+        }
         "standalone:return-from-settings"
             if sender.get("frameId").num() == 0.0 && is_integer(&tab.get("id")) &&
                 page_is(&sender.get("url"), "settings.html") =>

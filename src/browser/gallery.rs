@@ -400,6 +400,9 @@ impl Gallery {
         }
         self.render(None)?;
         self.connect_events();
+        if self.surface == "settings" {
+            super::settings::site_rules::connect(query(&self.app, "#site-rules-panel"));
+        }
         let hash = location_hash();
         let id = hash.strip_prefix('#').unwrap_or(&hash);
         if self.surface == "settings" && !id.is_empty() {

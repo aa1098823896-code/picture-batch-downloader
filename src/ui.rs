@@ -304,9 +304,9 @@ impl State {
             let known = &self.known;
             self.selected.extend(rows.iter().filter(|row| {
                 !known.contains(row.key)
-                    && detail_tabs.contains(&row.source.tab_id)
-                    && row.asset.product.is_some()
                     && row.asset.category != Category::Other
+                    && (row.asset.site_filename.is_some()
+                        || (detail_tabs.contains(&row.source.tab_id) && row.asset.product.is_some()))
             }).map(|row| row.key.to_owned()));
         }
         self.known = current;
@@ -681,6 +681,7 @@ fn options(settings: &Settings, state: &State, version: &str, embedded: bool) ->
     write!(html, r#"<aside class="settings-nav"><header class="settings-brand"><button type="button" class="theme-button" data-action="toggle-theme" aria-label="切换浅色或深色主题"><img src="{logo}" alt="" width="40" height="40"></button><strong>图片批量下载</strong></header><nav aria-label="设置导航">"#).unwrap();
     for (anchor, title, glyph) in [
         ("general", "提取与选择", "filter"),
+        ("site-rules", "网站专用规则", "filter"),
         ("rename", "下载与命名", "download"),
         ("conversion", "格式转换", "image"),
         ("shortcuts", "快捷键", "keyboard"),
@@ -726,6 +727,24 @@ fn options(settings: &Settings, state: &State, version: &str, embedded: bool) ->
         write!(html, r#"<p class="settings-field-note" role="status">有 {invalid} 条未生效。最多使用 20 条有效规则。</p>"#).unwrap();
     }
     html.push_str("</details></section>");
+
+    settings_section(&mut html, "site-rules", "网站专用规则", "filter", "描述你的需求，让 AI 适配当前网站");
+    html.push_str(r#"<div id="site-rules-panel" class="settings-controls site-rule-controls">
+      <label class="field" for="site-rule-tab">试跑网页<select id="site-rule-tab"></select></label>
+      <label class="field" for="site-rule-need">用一句话描述你的需求<textarea id="site-rule-need" rows="2" maxlength="1200"></textarea></label>
+      <div class="site-rule-actions"><button class="button primary" type="button" data-site-rule="handoff">复制给 AI 的指令</button>
+      <button class="button" type="button" data-site-rule="refresh">刷新网页列表</button></div>
+      <p class="settings-field-note">把指令交给能操作浏览器的 AI，由它检查网页、试跑并启用规则。</p>
+      <textarea id="site-rule-prompt" rows="5" readonly hidden aria-label="给 AI 的指令"></textarea>
+      <details id="site-rule-import"><summary>试跑和启用 AI 规则</summary>
+        <label class="field" for="site-rule-draft">AI 生成的规则<textarea id="site-rule-draft" rows="6" maxlength="8192" spellcheck="false"></textarea></label>
+        <div class="site-rule-actions"><button class="button" type="button" data-site-rule="preview">试跑规则</button>
+        <button class="button primary" type="button" data-site-rule="enable" disabled>启用规则</button></div>
+        <div id="site-rule-preview" role="region" aria-label="试跑结果"></div>
+      </details>
+      <output id="site-rule-status" class="settings-field-note" aria-live="polite"></output>
+      <details id="site-rule-saved"><summary>已启用的网站规则</summary><ul id="site-rule-list" class="site-rule-list"></ul></details>
+    </div></section>"#);
 
     settings_section(&mut html, "rename", "下载与命名", "download", "设置保存目录和文件名");
     html.push_str(r#"<div class="settings-controls settings-naming"><div class="settings-toggles">"#);

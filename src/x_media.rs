@@ -2,6 +2,7 @@ use super::{
     Asset, Frame, MAX_ASSETS_PER_TAB, MediaKind, Observation, Url, Value, is_x,
     make_candidate,
 };
+use crate::{model::Product, site_rules::SiteRule};
 use std::collections::{HashMap, HashSet};
 
 const MAX_RESPONSE_NODES: usize = 80_000;
@@ -80,21 +81,22 @@ fn resolution(url: &Url) -> u64 {
 }
 
 #[derive(Default)]
-struct Media {
+struct Media<'a> {
     assets: Vec<Asset>,
     photos: HashSet<String>,
     videos: HashMap<String, (usize, (u64, u64))>,
     visible_videos: HashSet<String>,
+    site_rule: Option<(&'a SiteRule, Option<&'a Product>)>,
 }
 
-impl Media {
+impl Media<'_> {
     fn add_photo(&mut self, mut observation: Observation, url: Url, page: &Url) {
         if self.assets.len() >= MAX_ASSETS_PER_TAB || !self.photos.insert(url.path().to_owned()) {
             return;
         }
         observation.tag = "img".into();
         observation.candidates = vec![url.into()];
-        if let Some(candidate) = make_candidate(observation, page, None, false) {
+        if let Some(candidate) = make_candidate(observation, page, None, false, self.site_rule) {
             self.assets.push(candidate.asset);
         }
     }
@@ -127,7 +129,7 @@ impl Media {
         } else if self.assets.len() >= MAX_ASSETS_PER_TAB {
             return;
         }
-        if let Some(mut item) = make_candidate(observation, page, None, false).map(|candidate| candidate.asset) {
+        if let Some(mut item) = make_candidate(observation, page, None, false, None).map(|candidate| candidate.asset) {
             if animated {
                 item.kind = MediaKind::Gif;
             }
@@ -180,7 +182,7 @@ impl Media {
     }
 }
 
-fn collect_posts(value: &Value, media: &mut Media, visible: &HashSet<String>, page: &Url) {
+fn collect_posts(value: &Value, media: &mut Media<'_>, visible: &HashSet<String>, page: &Url) {
     let mut nodes = vec![value];
     for _ in 0..MAX_RESPONSE_NODES {
         let Some(node) = nodes.pop() else { break };
@@ -201,14 +203,15 @@ fn collect_posts(value: &Value, media: &mut Media, visible: &HashSet<String>, pa
     }
 }
 
-pub(super) fn collect(frame: Frame, page: &Url) -> Vec<Asset> {
+pub(super) fn collect(frame: Frame, page: &Url, rule: Option<&SiteRule>) -> Vec<Asset> {
     let mut visible: HashSet<_> = frame.x_post_links.iter().take(2_500).filter_map(|raw| {
         let url = public_url(raw, page)?;
         post_id(&url).map(str::to_owned)
     }).collect();
     visible.extend(post_id(page).map(str::to_owned));
 
-    let mut media = Media::default();
+    let product = rule.and_then(|rule| rule.product(page));
+    let mut media = Media { site_rule: rule.map(|rule| (rule, product.as_ref())), ..Media::default() };
     for observed in frame.elements.into_iter().filter(|item| item.x_in_article) {
         let video = observed.candidates.iter().filter_map(|raw| public_url(raw, page))
             .filter(|url| (url.path().ends_with(".mp4") || url.path().ends_with(".m3u8")) && video_group(url).is_some())
@@ -258,7 +261,7 @@ mod tests {
                 {"candidates":["https://pbs.twimg.com/media/not-in-an-article.jpg"]}],
             "structured": [state.to_string()],
         })).unwrap();
-        let found: HashSet<_> = collect(frame, &page).into_iter().map(|asset| asset.url).collect();
+        let found: HashSet<_> = collect(frame, &page, None).into_iter().map(|asset| asset.url).collect();
         assert_eq!(found, HashSet::from([
             "https://pbs.twimg.com/media/visible?format=jpg&name=orig".to_owned(),
             "https://pbs.twimg.com/media/also-visible?format=png&name=orig".to_owned(),
@@ -285,10 +288,24 @@ mod tests {
             ],
             "structured":[state.to_string()],
         })).unwrap();
-        let found = collect(frame, &page);
+        let found = collect(frame, &page, None);
         assert_eq!(found.len(), 3);
         assert_eq!(found.iter().filter(|asset| asset.kind == MediaKind::Gif).count(), 1);
         assert_eq!(found.iter().filter(|asset| asset.url.contains("1280x720")).count(), 2);
         assert!(found.iter().all(|asset| asset.url.ends_with(".mp4")));
+    }
+
+    #[test]
+    fn retains_photo_normalization_when_a_visible_photo_matches_a_local_rule() {
+        let page = Url::parse("https://x.com/demo/status/10").unwrap();
+        let rule = SiteRule::parse(r#"{"origin":"https://x.com","main":"article img","id":"path","filename":"{id}.{ext}"}"#).unwrap();
+        let frame: Frame = serde_json::from_value(json!({"elements":[{
+            "x_in_article":true, "candidates":["https://pbs.twimg.com/media/demo.jpg:small"], "matches":["site_main"]
+        }]})).unwrap();
+        let found = collect(frame, &page, Some(&rule));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].url, "https://pbs.twimg.com/media/demo?format=jpg&name=orig");
+        assert_eq!(found[0].category, crate::model::Category::Main);
+        assert_eq!(found[0].site_filename.as_deref(), Some("{id}.{ext}"));
     }
 }

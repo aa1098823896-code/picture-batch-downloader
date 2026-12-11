@@ -5,12 +5,13 @@ use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
 
 const ATTRIBUTES: [&str; 5] = ["title", "aria-label", "aria-description", "placeholder", "alt"];
 const EXPLICIT: &str = "[data-i18n],[data-i18n-title],[data-i18n-aria-label],[data-i18n-aria-description],[data-i18n-placeholder],[data-i18n-alt]";
-const DYNAMIC: [&str; 12] = [
+const DYNAMIC: [&str; 14] = [
     "版本 v{version}", "已选择 {selected} / 全部 {total}", "已选择 {percent}%",
     "批量下载（{selected}）", "{width} × {height} 像素",
     "有 {invalid} 条未生效。最多使用 20 条有效规则。", "正在准备 {count} 项素材…",
     "已交给浏览器保存 {count} 项。", "素材请求失败 HTTP {status}", "此浏览器无法编码 {mime}",
     "下载参数无效：{error}", "ZIP 中有重名文件：{name}",
+    "网站规则 JSON 无效：{error}", "CSS 选择器无效：{error}",
 ];
 static SLOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([A-Za-z_][A-Za-z0-9_]*)\}").unwrap());
 static PHRASES: LazyLock<Vec<Phrase>> = LazyLock::new(|| DYNAMIC.iter().map(|phrase| Phrase::new(phrase)).collect());

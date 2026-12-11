@@ -214,7 +214,10 @@ fn build(options: Options) -> Result<PathBuf> {
     let stage = temp.0.join("package");
     fs::create_dir(&stage)?;
     let built = (|| -> Result<()> {
-        copy_files(&root.join("extension"), &stage, |_| true)?;
+        copy_files(&root.join("extension"), &stage, |path| {
+            path.file_name().is_some_and(|name| name == "manifest.json")
+                || path.extension().and_then(|suffix| suffix.to_str()).is_some_and(|suffix| matches!(suffix, "html" | "js" | "css"))
+        })?;
         copy_files(&root.join("icons"), &stage, |path| path.extension().is_some_and(|ext| ext == "png"))?;
         if !stage.join("icon-128.png").is_file() {
             return Err("the extension icon is missing".into());

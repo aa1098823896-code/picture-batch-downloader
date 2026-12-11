@@ -28,6 +28,12 @@
 - 下载原图取决于网站是否提供可访问的源文件。竞品命名启用后，支持的商品素材会用已识别的商品信息命名。
 - 设置里可调整拖拽下载、保存格式、文件名、下载目录和主题。图库的编辑器支持裁剪、旋转、标注、水印、等比缩放和撤销重做。
 
+## 一句话让 AI 适配新网站
+
+从 0.7.3 起，打开设置里的「网站专用规则」，选择网页并描述想要的效果，例如「把规格区的图归到 SKU，保存时加上商品编号」。点「复制给 AI 的指令」，把它交给能操作浏览器的 AI。AI 会检查页面，生成几行规则，试跑检查分类和文件名，再帮你启用。
+
+现有取图、分类和命名能力覆盖的需求，改规则就能生效，省去重新编译或发版。规则保存在当前浏览器配置中，在同一扩展目录升级后继续使用。公开安装包只包含通用功能。给 AI 的规则格式和验收步骤见 [AGENTS.md](AGENTS.md#configure-a-local-website-rule)。
+
 ## 从源码构建
 
 构建使用 Rust 与 `wasm-bindgen`。已验证 Rust 1.100.1 与 `wasm-bindgen` 0.2.130。
@@ -49,6 +55,7 @@ python tests/browser_check.py ../picture-batch-downloader-unpacked --channel mse
 python tests/interaction_check.py ../picture-batch-downloader-unpacked
 python tests/drag_check.py ../picture-batch-downloader-unpacked
 python tests/source_check.py ../picture-batch-downloader-unpacked
+python tests/site_rules_check.py ../picture-batch-downloader-unpacked
 ```
 
 维护者可以用 `python tools/package_release.py ../picture-batch-downloader-unpacked ../release` 生成 ZIP、SHA-256 校验文件和第三方许可声明。生成许可声明需要 Rust 工具链的 `rust-docs` 组件。

@@ -5,6 +5,7 @@ mod editor;
 mod image_info;
 mod model;
 mod scan;
+mod site_rules;
 mod ui;
 #[cfg(target_arch = "wasm32")]
 mod browser;
@@ -17,8 +18,8 @@ const MAX_MEMBER: usize = 128 * 1024 * 1024;
 
 fn request(input: Value) -> Result<Value, String> {
     match input.get("op").and_then(Value::as_str) {
-        Some("scanPlan") => scan::scan_plan(&input),
-        Some("collect") => scan::collect(input),
+        Some("scanPlan") => scan::scan_plan(input.get("page_url").and_then(Value::as_str).unwrap_or_default(), None),
+        Some("collect") => scan::collect(input, None),
         Some("view") => VIEW.with_borrow_mut(|view| view.render(input)),
         Some("galleryCaptures") => VIEW.with_borrow_mut(|view| view.set_captures(input)),
         Some("editor") => EDITOR.with_borrow_mut(|session| editor::request(session, input)),
