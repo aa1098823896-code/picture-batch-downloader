@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>编辑图片 - 图片批量下载</title>
+  <link rel="icon" href="icon-32.png">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <main class="surface editor-app">
+    <header class="editor-header">
+      <img id="editor-icon" src="icon-32.png" width="32" height="32" alt="">
+      <div class="editor-heading">
+        <h1>编辑图片</h1>
+        <p id="image-title"></p>
+      </div>
+      <div id="history-actions" class="editor-buttons" hidden>
+        <button type="button" data-action="undo" disabled>撤销</button>
+        <button type="button" data-action="redo" disabled>重做</button>
+        <button type="button" data-action="reset" disabled>恢复原图</button>
+      </div>
+    </header>
+    <p id="editor-status" role="status">正在打开原图…</p>
+    <div id="editor-workspace" class="editor-workspace" hidden>
+      <section class="editor-preview" aria-label="图片预览">
+        <div id="selection-frame">
+          <canvas id="image-preview" aria-label="编辑后的图片，可拖动选择裁剪区域"></canvas>
+          <div id="crop-outline" aria-hidden="true" hidden></div>
+        </div>
+        <output id="image-size" aria-live="polite"></output>
+      </section>
+      <aside class="editor-controls" aria-label="编辑工具">
+        <form id="crop-form">
+          <fieldset>
+            <legend>裁剪</legend>
+            <div class="editor-fields">
+              <label>左边距<input name="x" type="number" min="0" step="1" required></label>
+              <label>上边距<input name="y" type="number" min="0" step="1" required></label>
+              <label>宽度<input name="width" type="number" min="1" step="1" required></label>
+              <label>高度<input name="height" type="number" min="1" step="1" required></label>
+            </div>
+            <button type="submit">应用裁剪</button>
+          </fieldset>
+        </form>
+        <form id="rotate-form">
+          <fieldset>
+            <legend>旋转和翻转</legend>
+            <div class="editor-buttons">
+              <button type="button" data-action="rotate-left">向左 90°</button>
+              <button type="button" data-action="rotate-right">向右 90°</button>
+              <button type="button" data-action="flip-horizontal">水平翻转</button>
+              <button type="button" data-action="flip-vertical">垂直翻转</button>
+            </div>
+            <div class="editor-fields">
+              <label>旋转角度<input name="angle" type="number" min="-180" max="180" step="any" value="0" required></label>
+              <button type="submit">应用角度</button>
+            </div>
+          </fieldset>
+        </form>
+        <form id="resize-form">
+          <fieldset>
+            <legend>调整尺寸</legend>
+            <div class="editor-fields">
+              <label>宽度<input name="width" type="number" min="1" max="16384" step="1" required></label>
+              <label>高度<input name="height" type="number" min="1" max="16384" step="1" required></label>
+            </div>
+            <div class="editor-buttons">
+              <label class="editor-check"><input name="keepRatio" type="checkbox" checked>锁定比例</label>
+              <button type="submit">应用尺寸</button>
+            </div>
+          </fieldset>
+        </form>
+        <details class="editor-more">
+          <summary>调色与滤镜</summary>
+          <form id="tone-form" class="editor-fields">
+            <label>亮度<input name="brightness" type="range" min="0" max="200" value="100"></label>
+            <label>对比度<input name="contrast" type="range" min="0" max="200" value="100"></label>
+            <label>饱和度<input name="saturation" type="range" min="0" max="200" value="100"></label>
+            <label>暖色<input name="warmth" type="range" min="0" max="100" value="0"></label>
+            <label>模糊<input name="blur" type="range" min="0" max="24" value="0"></label>
+            <label>滤镜<select name="filter"><option value="none">原色</option><option value="grayscale">黑白</option><option value="invert">反色</option><option value="sepia">棕褐</option></select></label>
+          </form>
+        </details>
+        <details class="editor-more">
+          <summary>文字水印</summary>
+          <form id="watermark-form">
+            <label class="editor-text">水印文字<input name="text" maxlength="80" required></label>
+            <div class="editor-fields">
+              <label>位置<select name="position"><option value="bottom-right">右下角</option><option value="bottom-left">左下角</option><option value="top-right">右上角</option><option value="top-left">左上角</option><option value="center">居中</option></select></label>
+              <label>颜色<input name="color" type="color" value="#ffffff"></label>
+              <label>字号<input name="size" type="number" min="8" max="160" value="24" required></label>
+              <label>不透明度<input name="opacity" type="range" min="5" max="100" value="70"></label>
+            </div>
+            <button type="submit">添加水印</button>
+          </form>
+        </details>
+        <details class="editor-more" id="annotation-options">
+          <summary>标注</summary>
+          <div id="annotation-tools" class="editor-fields">
+            <label>画笔工具<select name="tool"><option value="crop">裁剪模式</option><option value="rectangle">矩形</option><option value="ellipse">椭圆</option><option value="line">直线</option><option value="arrow">箭头</option><option value="pen">手绘</option><option value="text">文字</option></select></label>
+            <label>颜色<input name="color" type="color" value="#e12752"></label>
+            <label>粗细<input name="stroke" type="number" min="1" max="50" value="4"></label>
+            <label id="annotation-text" hidden>文字<input name="text" maxlength="80"></label>
+          </div>
+        </details>
+        <fieldset>
+          <legend>保存</legend>
+          <div class="editor-fields">
+            <label>文件格式<select id="image-format"><option value="jpeg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
+            <label><span>质量 <output id="quality-value" for="image-quality">95%</output></span><input id="image-quality" type="range" min="1" max="100" value="95"></label>
+          </div>
+          <div class="editor-buttons">
+            <button type="button" class="editor-primary" data-action="save">保存</button>
+            <button type="button" data-action="save-as">另存为</button>
+          </div>
+        </fieldset>
+      </aside>
+    </div>
+  </main>
+  <script type="module" src="editor.js"></script>
+</body>
+</html>

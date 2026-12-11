@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图片批量下载</title>
+  <link rel="icon" href="icon-32.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-surface="popup">
+  <main class="surface surface-popup theme-light">
+    <header class="topbar">
+      <button type="button" class="theme-button" data-action="toggle-theme" aria-label="切换浅色或深色主题">
+        <img src="icon-48.png" alt="" width="35" height="35">
+      </button>
+      <h1>图片批量下载</h1>
+    </header>
+    <nav class="popup-actions" aria-label="提取方式">
+      <button type="button" data-action="side-panel">
+        <span class="glyph glyph-panel" aria-hidden="true"></span><span>打开侧边栏</span><kbd class="shortcut-caption" aria-hidden="true">Alt + P</kbd>
+      </button>
+      <button type="button" data-action="scan-page">
+        <span class="glyph glyph-download" aria-hidden="true"></span><span>提取当前页面</span><kbd class="shortcut-caption" aria-hidden="true">Alt + Z</kbd>
+      </button>
+      <button type="button" data-action="scan-window">
+        <span class="glyph glyph-window" aria-hidden="true"></span><span>提取当前窗口</span><kbd class="shortcut-caption" aria-hidden="true">Alt + X</kbd>
+      </button>
+    </nav>
+    <footer class="popup-footer">
+      <button type="button" class="icon-button" data-action="open-settings" aria-label="设置" title="设置">
+        <span class="glyph glyph-settings" aria-hidden="true"></span>
+      </button>
+      <span id="version"></span>
+    </footer>
+  </main>
+  <output id="status" class="status" aria-live="polite"></output>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

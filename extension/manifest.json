@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "图片批量下载",
+  "version": "0.7.2.2",
+  "description": "从当前页、整个窗口和侧边栏提取网页素材，分类、命名并下载。",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_title": "图片批量下载",
+    "default_popup": "popup.html",
+    "default_icon": {"16": "icon-16.png", "32": "icon-32.png"}
+  },
+  "background": {"service_worker": "worker.js", "type": "module"},
+  "side_panel": {"default_path": "sidepanel.html"},
+  "options_page": "settings.html",
+  "icons": {"16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png"},
+  "permissions": ["activeTab", "contextMenus", "declarativeNetRequest", "downloads", "offscreen", "scripting", "sidePanel", "storage", "tabs"],
+  "host_permissions": ["<all_urls>"],
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "run_at": "document_start",
+    "all_frames": true,
+    "js": ["drag-download.js", "page-tools.js"]
+  }, {
+    "matches": ["https://x.com/*", "https://www.x.com/*", "https://twitter.com/*", "https://www.twitter.com/*", "https://mobile.twitter.com/*"],
+    "run_at": "document_start",
+    "world": "MAIN",
+    "js": ["x-evidence.js"]
+  }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  }
+}

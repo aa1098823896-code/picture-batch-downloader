@@ -1,0 +1,99 @@
+:host {
+    all: initial !important;
+    position: fixed !important;
+    display: block !important;
+    z-index: 2147483647 !important;
+    pointer-events: none !important;
+    left: var(--picture-drag-left, auto) !important;
+    top: var(--picture-drag-top, auto) !important;
+    right: var(--picture-drag-right, auto) !important;
+    bottom: var(--picture-drag-bottom, auto) !important;
+    width: var(--picture-drag-width, auto) !important;
+    max-width: var(--picture-drag-max-width, none) !important;
+}
+
+.card {
+    --ink: #241d48;
+    --muted: #554873;
+    --accent: #6547ce;
+    --line: #a693ea;
+    --surface: linear-gradient(150deg, #faf7ff 10%, #ede8ff 66%, #e1e8ff);
+    box-sizing: border-box;
+    font: 500 13px/1.4 system-ui, "Microsoft YaHei UI", sans-serif;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 10px 30px #30226941, inset 0 0 0 1px #ffffff88;
+}
+
+.dark {
+    --ink: #f7f3ff;
+    --muted: #d4cbed;
+    --accent: #c7b6ff;
+    --line: #8270bb;
+    --surface: linear-gradient(150deg, #33294f, #28264c);
+    box-shadow: 0 10px 30px #17112d80, inset 0 0 0 1px #ffffff22;
+}
+
+.drop {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 4px;
+    height: 136px;
+    max-height: calc(100vh - 24px);
+    padding: 8px 28px;
+    text-align: center;
+    pointer-events: auto;
+    cursor: copy;
+    opacity: .89;
+    transition: transform 160ms ease, opacity 160ms ease, border-color 160ms ease;
+}
+
+.drop[data-over] {
+    opacity: 1;
+    transform: scale(1.04);
+    border-color: var(--accent);
+}
+
+.drop strong { font-size: 15px; }
+.drop small { font-size: 12px; color: var(--muted); }
+.download-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    color: var(--accent);
+    background: #9077e827;
+    border-radius: 10px;
+    font-size: 23px;
+    line-height: 1;
+}
+
+.close {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    font: 18px/1 system-ui, sans-serif;
+}
+
+.close:hover, .close:focus-visible {
+    background: #9077e824;
+    color: var(--accent);
+}
+
+.notice { padding: 10px 14px; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: reduce) {
+    .drop { transition: none; }
+}
